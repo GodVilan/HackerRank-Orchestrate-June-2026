@@ -4,12 +4,15 @@
 [![Python 3.13+](https://img.shields.io/badge/Python-3.13+-3776AB?logo=python&logoColor=white)](code/requirements.txt)
 [![Model](https://img.shields.io/badge/Model-Claude%20Sonnet%204.6-5A67D8?logo=anthropic&logoColor=white)](https://www.anthropic.com)
 [![Built with Claude Code](https://img.shields.io/badge/Built%20with-Claude%20Code-623CE4?logo=anthropic&logoColor=white)](https://claude.ai/code)
-[![Rank](https://img.shields.io/badge/HackerRank%20Orchestrate-16%20%2F%201%2C773%20%E2%80%94%20Top%201%25-FFD700?logo=hackerrank&logoColor=white)](https://hackerrank.com)
+[![Rank](https://img.shields.io/badge/HackerRank%20Orchestrate-16%20%2F%201%2C773%20%E2%80%94%20Top%200.9%25-FFD700?logo=hackerrank&logoColor=white)](https://hackerrank.com)
 
-A production-grade, two-stage VLM agent that adjudicates damage insurance claims by
-cross-referencing submitted images with the claim conversation, user history, and
-evidence requirements — returning a fully-structured 14-column verdict, injection-safe
-by design.
+A two-stage VLM agent that adjudicates damage insurance claims by cross-referencing
+submitted images with the claim conversation, user history, and evidence requirements,
+returning a fully structured 14-column verdict. Claim text never reaches the stage that
+reads the photos; in an injection test the verdict held on 7 of 8 attack images, and one
+flipped.
+
+Case study: https://srikanthreddynandireddy.me/work/evidence-review
 
 ---
 
@@ -19,14 +22,18 @@ by design.
 
 | | |
 |---|---|
-| **[Final rank](https://www.hackerrank.com/contests/hackerrank-orchestrate-june26/challenges/multi-modal-review/leaderboard)** | **16 / 1,773 — top 1%** |
-| `claim_status` accuracy | 70% (3-class: supported / contradicted / NEI) |
-| `valid_image` accuracy | **95%** (vs. 60% single-pass baseline — +35 pp) |
+| **[Final rank](https://www.hackerrank.com/contests/hackerrank-orchestrate-june26/challenges/multi-modal-review/leaderboard)** | **16 / 1,773 (top 0.9%)** |
+| `claim_status` accuracy | 70% (3-class: supported / contradicted / NEI), **below** the single-pass baseline's 75% (one claim out of 20) |
+| `valid_image` accuracy | 95% (vs. 60% single-pass baseline); at the ceiling on 20 claims, so the set is too easy to show it generalizes |
 | `issue_type` accuracy | 75% (vs. 55% baseline — +20 pp) |
 | `severity` accuracy | 70% (vs. 25% baseline — **+45 pp**) |
-| Injection attacks blocked | **7 / 8** (87.5%) |
+| Verdict held under injection | 7 / 8 attack images; one flipped to the attacker's target (n=8, a small set) |
 | Est. cost per claim | **~$0.017** (warm cache, Sonnet-only) |
 | Full 44-claim run time | ~58 s (warm cache) |
+
+Accuracy rows: the labelled sample of 20 claims, one representative run
+([`code/evaluation/metrics.json`](code/evaluation/metrics.json)); claim status and severity
+moved between repeat runs. The rank is HackerRank's own scoring of the hidden test set.
 
 See the full [evaluation report](code/evaluation/evaluation_report.md) and
 [security eval report](code/evaluation/injection_report.md) for methodology and
@@ -37,14 +44,14 @@ per-field breakdowns.
 ## What This Demonstrates
 
 **Multi-modal AI systems engineering**
-End-to-end design of a production pipeline that calls VLMs at scale: image normalization,
+End-to-end design of a pipeline that calls a VLM once per image: image normalization,
 prompt construction, structured JSON extraction, deterministic post-processing, and
 reproducible output — all in a single coherent codebase.
 
 **LLM / VLM prompt engineering**
 Two purpose-built prompts (`PERCEPTION_*`, `RECONCILIATION_*`) with distinct
 responsibilities, calibrated via systematic multi-config evaluation (A–E) across five
-metrics. Prompt injection resistance validated by an adversarial test suite.
+metrics. Prompt injection tested with an adversarial suite (verdict held on 7 of 8).
 Prompts were iteratively calibrated using **Google Antigravity**.
 
 **Evaluation-driven development**
@@ -59,11 +66,11 @@ on static system prompts (~0.1× cost on cache reads), resumable batch writer, a
 confidence-gated model escalation — all wired and measurable. Per-claim cost measured
 at ~$0.017 on the full test set.
 
-**Security / adversarial robustness**
-Formal channel-separation architecture: pixel content → Stage 1 findings; claim text
-and EXIF metadata are structurally incapable of changing a verdict. Validated by a
-custom adversarial injection test that builds pixel-overlay + EXIF attack twins and
-runs controlled trials.
+**Security / adversarial testing**
+Channel separation: pixel content → Stage 1 findings; claim text and EXIF metadata never
+reach Stage 1. Tested with a custom injection suite that builds pixel-overlay + EXIF attack
+twins: the verdict held on 7 of 8, and one instruction painted on the image flipped its
+verdict, so text on an image can still move a decision.
 
 **Deterministic schema enforcement**
 A pure-Python verifier enforces enum constraints, cross-field invariants, and the exact
@@ -77,7 +84,7 @@ time.
 ```
 claims.csv ─┐
             ▼
-   ┌──────────────────┐   per image (claim-light, injection-safe)
+   ┌──────────────────┐   per image (claim-light: never sees the claim)
    │  Stage 1          │   model: claude-sonnet-4-6  ·  prompt: PERCEPTION_*
    │  PERCEPTION       │──────────────────────────────────────────────────────┐
    │  perception.py    │   one call per image → neutral findings JSON         │
@@ -118,7 +125,7 @@ claims.csv ─┐
 | Principle | Implementation |
 |---|---|
 | Pixels are the source of truth | Images decide the verdict; conversation and history are risk context only |
-| Separate perception from judgment | Claim-light Stage 1 makes injection structurally impossible in Stage 2 |
+| Separate perception from judgment | Stage 1 never sees the claim, so an instruction in the claim can't steer how a photo is read; text painted on an image still can (1 of 8 flipped) |
 | Deterministic where it counts | `temperature=0`, single enum source of truth ([`code/schema.py`](code/schema.py)), rule-based verifier |
 | Spend model capacity only where needed | Content-hash cache + prompt caching = ~$0.017/claim; Opus escalation wired but disabled (degraded accuracy) |
 
